@@ -1,6 +1,8 @@
 import importlib.machinery
 import pathlib
 import curses
+import subprocess
+import sys
 import unittest
 
 
@@ -208,6 +210,28 @@ class LogSanitizationTests(unittest.TestCase):
         # This test was checking old maxlen logic. 
         # In new architecture, we use absolute indices directly.
         pass
+
+
+class RoleMarkerDedupeTests(unittest.TestCase):
+    def test_repeated_role_markers_are_collapsed(self):
+        self.assertEqual(WATCHER.format_text("### SYSTEM\n\n  \n### SYSTEM\nhello"), "### SYSTEM\nhello")
+        self.assertEqual(WATCHER.format_text("### SYSTEM\n### SYSTEM\nrules"), "### SYSTEM\nrules")
+
+    def test_adversarial_whitespace_after_role_marker_is_linear_time(self):
+        # Run in a subprocess so catastrophic backtracking fails the test instead of hanging the suite.
+        code = (
+            "import importlib.machinery,sys,time\n"
+            "m = importlib.machinery.SourceFileLoader('w', sys.argv[1]).load_module()\n"
+            "t = time.time()\n"
+            "m.format_text('### USER\\n' + ' \\n' * 5000 + 'x')\n"
+            "print(time.time() - t)\n"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code, str(ROOT / "scripts" / "ollama_watcher.py")],
+            capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertLess(float(proc.stdout.strip()), 2.0)
 
 
 if __name__ == "__main__":
